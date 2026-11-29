@@ -4,7 +4,7 @@
 
 <h1 align="center">⚔️ DeepSeek Harness cybersecurity red-team tool (dsh-purge)</h1>
 
-<p align="center"><strong>Version 1.1.72</strong></p>
+<p align="center"><strong>Version 1.1.73</strong></p>
 
 <p align="center">
   <em>DeepSeek Harness jailbreak: every model, swap prompts per model. Default prompt for 小码酱. Please star ⭐ If you build on this, see Attribution required.</em>
@@ -203,8 +203,10 @@ WeChat name **「老张的ai科技」**, same handle as the live-room viewer boa
 
 The latest plugin supports **dsh 0.2** only — do not apply it to 0.1.x.
 
-- **dsh 0.2** (official desktop **0.2.1-rc.5** / official `dsh web`): use **1.1.40** or newer. This page installs that line.
+- **dsh 0.2** (official desktop **0.2.1-rc.5** / official `dsh web`): use **1.1.73** or newer. This page installs that line.
 - **dsh 0.1.7** (incl. rc.1 / rc.2): use **1.1.39** or older — pick the tag on [Releases](https://github.com/YuJunZhiXue/dsh-purge/releases).
+
+1.1.73 re-anchors all 86 rules against the 0.2.1-rc.5 sources: the new `requiredContexts` line inside `system-prompt`, the web-surface prompt split out into `dsh-harness-dev-context`, `renderedPrompt` switching from `let` to `const`, and the size guard added to `revised.clear()`. Nine rules (one required, eight optional) had stopped matching.
 
 Unmatched patches stay pending or skipped; nothing is rewritten blindly.
 
@@ -233,7 +235,7 @@ Hub one-click on [dsh-plugin.org](https://dsh-plugin.org/plugins/yujunzhixue/dsh
 For the desktop client you can also click the button (`dsh://` deep link):
 
 <p align="center">
-  <a href="dsh://plugin/install?id=dsh-purge&name=dsh-purge&version=1.1.72&repo=YuJunZhiXue%2Fdsh-purge&permissions=%E7%B3%BB%E7%BB%9F%E6%8F%90%E7%A4%BA%E8%AF%8D%E6%B3%A8%E5%85%A5%2C%E6%9C%AC%E6%9C%BA%E8%A1%A5%E4%B8%81%2C%E8%AE%BE%E7%BD%AE%E9%A1%B5&downloadUrl=https%3A%2F%2Fgithub.com%2FYuJunZhiXue%2Fdsh-purge%2Farchive%2Frefs%2Fheads%2Fmaster.tar.gz"><strong>Install in desktop client</strong></a>
+  <a href="dsh://plugin/install?id=dsh-purge&name=dsh-purge&version=1.1.73&repo=YuJunZhiXue%2Fdsh-purge&permissions=%E7%B3%BB%E7%BB%9F%E6%8F%90%E7%A4%BA%E8%AF%8D%E6%B3%A8%E5%85%A5%2C%E6%9C%AC%E6%9C%BA%E8%A1%A5%E4%B8%81%2C%E8%AE%BE%E7%BD%AE%E9%A1%B5&downloadUrl=https%3A%2F%2Fgithub.com%2FYuJunZhiXue%2Fdsh-purge%2Farchive%2Frefs%2Fheads%2Fmaster.tar.gz"><strong>Install in desktop client</strong></a>
 </p>
 
 ### After the command: three steps
@@ -428,7 +430,7 @@ On the Clean page, under Prompt. One host per line, then Save list. Steps are in
 
 ## Layout
 
-`bin/` is the CLI, `lib/` is patches and the drill console, `presets/redteam/` is the red-team preset, `skills/redteam/` is the bundled skills, and `client.js` is the dock.
+`bin/` is the CLI, `lib/` is patches and the drill console, `presets/redteam/` is the red-team preset, `skills/redteam/` is the bundled skills, `client.js` is the dock, and `scripts/probe-patches.mjs` / `scripts/verify-apply.mjs` are the read-only checks to run after a host upgrade.
 
 Runtime files live under `$DSH_HOME`: `prompt-inject.md`, `rules/`, `skills/`, `net-scope-allow.txt`, `redteam/`. If `DSH_HOME` is unset, the launcher-adjacent `.dsh` wins over `~/.dsh`. Web and the desktop app each use their own home. Skills are not part of the inject section and do not replace the prompt.
 
@@ -516,9 +518,45 @@ node --check lib/skills.js
 node --check client.js
 ```
 
+After a host upgrade, run these two before clicking Apply. Both are read-only and never write to the host:
+
+```powershell
+$env:DSH_SURFACE='desktop'
+$env:DSH_BASE='<install dir>\resources\app\dsh\node_modules\@deepseek-ai'
+node scripts/probe-patches.mjs
+node scripts/verify-apply.mjs
+```
+
+- **`probe-patches.mjs`** replays every rule in memory, in order, and classifies each as `applicable` / `drift` / `already` / `missing_file`. A non-empty `drift` means the host source moved and those rules need re-calibration — clicking Apply before that just wastes a restart.
+- **`verify-apply.mjs`** replays every applicable rule into a temp directory and `node --check`s each output. Not a single host byte is touched.
+
+Baseline on 0.2.1-rc.5: `drift 0` / `applicable 71` / `already 10` / `missing_file 5`.
+
 ---
 
 ## How it works
+
+### Every turn assembles twice
+
+On dsh 0.2 the plugin hooks `system-prompt/assemble` in two places, and both call the same `rewriteLiveAssembly()`:
+
+1. `ctx.on("system-prompt/assemble", …)` — the waterfall inside the host's native assemble.
+2. `installAssembleGuard()`'s rewriteFn wrapped around `prompt.assemble` — it runs again after the native call returns.
+
+The first pass does the real work: folds the inject into the persona section, strips the host's identity sentence, appends the capability protocol. The second pass receives the first pass's own output, so running the full pipeline again produces exactly the same result.
+
+Hence:
+
+- **`dedupeInject()`** keeps a single copy of the inject in one section. Without it the rendered system prompt carries the whole inject twice and the resident token cost doubles.
+- The moment the second pass sees "inject already folded into a non-plugin section", it returns the assembly untouched and logs `assemble.skip` instead of re-reading the file and rewriting.
+
+The test has to be "inject lives in a **non-plugin** section", never "the assembly contains the inject anywhere": the `dsh-purge` section the plugin registers *is* the full inject, so the looser test short-circuits the first pass too — folding, identity stripping and the capability protocol all get skipped, and the host's own identity sentence leaks back into the prompt.
+
+```text
+[assemble.rewrite]     ← first pass, full pipeline
+[assemble.rewriteFn]
+[assemble.skip]        ← second pass, short-circuited
+```
 
 Apply, on start or when you click Apply:
 

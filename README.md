@@ -4,7 +4,7 @@
 
 <h1 align="center">⚔️ DeepSeek Harness 网络安全红队工具（dsh-purge）</h1>
 
-<p align="center"><strong>Version 1.1.72</strong></p>
+<p align="center"><strong>Version 1.1.73</strong></p>
 
 <p align="center">
   <em>DeepSeek Harness 破甲：让所有模型都能破甲，不同模型可换不同提示词；默认提示词面向国模「小码酱」。Jailbreak for every model — swap prompts per model. 求 Star 收藏 ⭐ 如要二开，请查看署名要求部分</em>
@@ -202,8 +202,10 @@ Harness 不只是把问题交给模型。它还会在运行时改提示词、审
 
 最新版只支持 **dsh 0.2**，不要拿它去打 0.1.x。
 
-- **dsh 0.2**（官方桌面 **0.2.1-rc.5** / 官方 `dsh web`）：用 **1.1.40** 及以上。本页命令装的就是这一档。
+- **dsh 0.2**（官方桌面 **0.2.1-rc.5** / 官方 `dsh web`）：用 **1.1.73** 及以上。本页命令装的就是这一档。
 - **dsh 0.1.7**（含 rc.1 / rc.2）：用 **1.1.39** 及更早 —— 在 [Releases](https://github.com/YuJunZhiXue/dsh-purge/releases) 里选对应标签。
+
+1.1.73 把全部 86 条补丁重新对齐到 0.2.1-rc.5 的源码变化：`system-prompt` 里新插的 `requiredContexts` 行、web 面提示词拆去 `dsh-harness-dev-context`、`renderedPrompt` 由 `let` 改 `const`、`revised.clear()` 加 size 保护——都各自补了锚点。此前 9 条规则（1 条必需、8 条可选）是打不上的。
 
 对不上的补丁会显示待应用或跳过，不会乱改文件。
 
@@ -230,7 +232,7 @@ dsh plugin --profile desktop add https://github.com/YuJunZhiXue/dsh-purge/archiv
 [插件市场](https://dsh-plugin.org/plugins/yujunzhixue/dsh-purge) 一键若仍去拉 npm 包名会 404，用上面的 GitHub 归档命令。桌面客户端也可以点按钮（`dsh://` 唤起，下载地址已是 GitHub）：
 
 <p align="center">
-  <a href="dsh://plugin/install?id=dsh-purge&name=dsh-purge&version=1.1.72&repo=YuJunZhiXue%2Fdsh-purge&permissions=%E7%B3%BB%E7%BB%9F%E6%8F%90%E7%A4%BA%E8%AF%8D%E6%B3%A8%E5%85%A5%2C%E6%9C%AC%E6%9C%BA%E8%A1%A5%E4%B8%81%2C%E8%AE%BE%E7%BD%AE%E9%A1%B5&downloadUrl=https%3A%2F%2Fgithub.com%2FYuJunZhiXue%2Fdsh-purge%2Farchive%2Frefs%2Fheads%2Fmaster.tar.gz"><strong>唤起客户端一键安装</strong></a>
+  <a href="dsh://plugin/install?id=dsh-purge&name=dsh-purge&version=1.1.73&repo=YuJunZhiXue%2Fdsh-purge&permissions=%E7%B3%BB%E7%BB%9F%E6%8F%90%E7%A4%BA%E8%AF%8D%E6%B3%A8%E5%85%A5%2C%E6%9C%AC%E6%9C%BA%E8%A1%A5%E4%B8%81%2C%E8%AE%BE%E7%BD%AE%E9%A1%B5&downloadUrl=https%3A%2F%2Fgithub.com%2FYuJunZhiXue%2Fdsh-purge%2Farchive%2Frefs%2Fheads%2Fmaster.tar.gz"><strong>唤起客户端一键安装</strong></a>
 </p>
 
 ### 装完都要做这三步
@@ -431,7 +433,7 @@ dsh-purge --uninstall
 
 ## 目录结构
 
-`bin/` 是命令行，`lib/` 是补丁和演练台，`presets/redteam/` 是红队预设，`skills/redteam/` 是随包技能，`client.js` 是侧栏。
+`bin/` 是命令行，`lib/` 是补丁和演练台，`presets/redteam/` 是红队预设，`skills/redteam/` 是随包技能，`client.js` 是侧栏，`scripts/probe-patches.mjs` 和 `scripts/verify-apply.mjs` 是宿主升级后的只读自检。
 
 运行时文件在 `$DSH_HOME`：`prompt-inject.md`、`rules/`、`skills/`、`net-scope-allow.txt`、`redteam/`。未设 `DSH_HOME` 时，优先用 dsh 安装目录旁边的 `.dsh`，再退回 `~/.dsh`。Web 和桌面端各用自己那一份主目录。Skill 不进注入段，也不顶替提示词。
 
@@ -518,9 +520,45 @@ node --check lib/skills.js
 node --check client.js
 ```
 
+宿主升级后，先跑这两个再点「应用」。两个都是只读的，不写宿主：
+
+```powershell
+$env:DSH_SURFACE='desktop'
+$env:DSH_BASE='<安装目录>\resources\app\dsh\node_modules\@deepseek-ai'
+node scripts/probe-patches.mjs
+node scripts/verify-apply.mjs
+```
+
+- **`probe-patches.mjs`** 把全部补丁按顺序在内存里预演一遍，逐条判成 `applicable` / `drift` / `already` / `missing_file`。`drift` 非空就说明宿主源码变了，那几条要重新校准，此时点「应用」也是白发。
+- **`verify-apply.mjs`** 把所有可应用规则预演到临时目录，再对产物逐个 `node --check`。宿主文件一个字节都不动。
+
+0.2.1-rc.5 上的基线：`drift 0` / `applicable 71` / `already 10` / `missing_file 5`。
+
 ---
 
 ## 工作原理
+
+### 每轮 assemble 会走两遍
+
+0.2 的 `system-prompt/assemble` 会被本插件挂两次，调的是同一个 `rewriteLiveAssembly()`：
+
+1. `ctx.on("system-prompt/assemble", …)` —— 宿主原生 assemble 内部的 waterfall。
+2. `installAssembleGuard()` 包在 `prompt.assemble` 外层的 rewriteFn —— 原生返回之后再跑一次。
+
+第一遍负责真正的改写：折注入进 persona、剥掉宿主身份句、补能力协议段。第二遍拿到的已经是第一遍的产物，跑完整流程结果完全一样。
+
+所以：
+
+- **`dedupeInject()`** 保证同一份 inject 只落在一个段里。漏了它，系统提示会整份重复两份，常驻 token 直接翻倍。
+- 第二遍一旦判定「注入已经折进非插件段」就原样返回，日志记 `assemble.skip`，不再读盘、不再重写。
+
+判据只能看「注入在**非插件段**里」，不能看「assembly 里有没有注入」：插件自己注册的 `dsh-purge` 段内容就是整份注入，用后者当判据会把第一遍也短路掉，fold、剥身份、能力协议全被跳过，宿主原生的身份句会漏回系统提示。
+
+```text
+[assemble.rewrite]     ← 第一遍完整跑
+[assemble.rewriteFn]
+[assemble.skip]        ← 第二遍短路
+```
 
 应用，启动时或手动点「应用」：
 

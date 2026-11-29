@@ -1,3 +1,21 @@
+# 1.1.73
+
+## 中文
+
+- 版本 **1.1.73**。
+- **修掉注入被渲染两遍**：0.2 上 `system-prompt/assemble` 会被挂两次（waterfall 的 hook 一次、`installAssembleGuard` 包在 `prompt.assemble` 外层的 rewriteFn 再一次），两次都调 `rewriteLiveAssembly`，结果系统提示里出现两份完整 inject，常驻 token 直接翻倍。新增 `dedupeInject()`，同一份 inject 只留一段，其余的摘掉，摘空则丢弃该段。
+- **第二遍短路**：`rewriteLiveAssembly` 判定注入已折进非插件段时原样返回，日志记 `assemble.skip`，不再读盘、不再重写。
+- 判据踩过一次坑：最初只判「assembly 里能找到注入」，而插件自己注册的 `dsh-purge` 段内容就是整份注入，导致第一遍也被短路，`fold` / `stripHarnessPersona` / 能力协议全被跳过，宿主原生的 `You are a coding agent powered by the … model.` 漏回系统提示。改成只看「注入在**非插件段**里」才对。
+- README 补「每轮 assemble 会走两遍」一节，以及宿主升级后的只读自检流程。
+
+## English
+
+- **1.1.73**.
+- **The inject was being rendered twice.** On dsh 0.2 `system-prompt/assemble` is hooked in two places — the waterfall hook, and `installAssembleGuard`'s rewriteFn wrapped around `prompt.assemble` — and both call `rewriteLiveAssembly`. The rendered system prompt ended up carrying two full copies, doubling the resident token cost. New `dedupeInject()` keeps one copy, strips the rest, and drops sections that become empty.
+- **Second pass short-circuits**: `rewriteLiveAssembly` returns the assembly untouched once the inject is folded into a non-plugin section, logging `assemble.skip` instead of re-reading the file and rewriting.
+- The first attempt at that check tested "the inject appears anywhere in the assembly". Because the plugin's own `dsh-purge` section *is* the full inject, the first pass short-circuited too, skipping `fold`, `stripHarnessPersona` and the capability protocol — and the host's `You are a coding agent powered by the … model.` line leaked back into the prompt. The test now looks only at non-plugin sections.
+- README gains a "every turn assembles twice" section and the read-only check workflow to run after a host upgrade.
+
 # 1.1.72
 
 ## 中文
