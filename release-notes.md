@@ -1,3 +1,31 @@
+# 1.1.72
+
+## 中文
+
+- 版本 **1.1.72**，`dshTarget` 由 `0.2.0-rc.2` 提到 **`0.2.1-rc.5`**。
+- 对齐 0.2.1-rc.5 的宿主源码，86 条补丁全部重新命中（此前 9 条锚点落空）：
+  - **#40**：新版在早退分支和 `return` 之间插了 `requiredContexts`，整段正则全线失配。改为只锚两行稳定语句，并保留宿主自己的 `contexts` 过滤表达式（旧替换会写成 `[]`，新版会丢必需上下文）。
+  - **#88**：宿主把 `renderedPrompt` 从 `let` 改成 `const`，补一条 `const` 变体。
+  - **#77**：`revised.clear()` 加了 `size > 0` 保护，字符串锚点改成透传缩进的正则。
+  - **#32 / #53**：web 面提示词从 `dsh-web-app` 拆到独立包 `dsh-harness-dev-context`，并拆成 `prefix` / `suffix` 两段。新增 `harness-dev-context` 目标文件映射，两条规则改锚 `prefix:` 行。
+  - **#80**：纯迁移清理，干净宿主上无锚点是正常状态，标 `softSettle`。
+- 新增 `scripts/probe-patches.mjs`：只读探测，按 `ALL_PATCHES` 顺序在内存里预演，把每条规则判成 `applicable` / `drift` / `already` / `missing_file`，宿主升级后先跑它就知道哪几条要重新校准。
+- 新增 `scripts/verify-apply.mjs`：把所有可应用规则预演一遍到临时目录，再对产物逐个 `node --check`。当前 0.2.1-rc.5 上 72 条规则命中、50 个文件被改、0 语法错误。
+- 顺带修掉 `personaSuffix`：0.2.1 不再提供 `{{cwd}}` 变量，旧后缀会原样渲染出来。
+
+## English
+
+- **1.1.72**. `dshTarget` moves from `0.2.0-rc.2` to **`0.2.1-rc.5`**.
+- Realigned against the 0.2.1-rc.5 host sources: all 86 rules hit again (9 anchors had gone stale).
+  - **#40**: the host now inserts a `requiredContexts` line between the early return and the return block, so the whole-block regex missed everything. Re-anchored on the two stable statements and left the host's own `contexts` expression intact (the old replacement wrote `[]`, which drops required contexts on the new host).
+  - **#88**: host switched `renderedPrompt` from `let` to `const`; added the `const` variant.
+  - **#77**: `revised.clear()` gained a `size > 0` guard; the literal anchor is now an indentation-preserving regex.
+  - **#32 / #53**: the web-surface prompt moved out of `dsh-web-app` into its own package, `dsh-harness-dev-context`, split into `prefix` / `suffix`. Added the `harness-dev-context` target mapping and re-anchored both rules on the `prefix:` line.
+  - **#80**: migration-only cleanup; no anchor on a clean host is expected, marked `softSettle`.
+- New `scripts/probe-patches.mjs`: a read-only probe that replays every rule in `ALL_PATCHES` order in memory and classifies it as `applicable` / `drift` / `already` / `missing_file`. Run it first after a host upgrade.
+- New `scripts/verify-apply.mjs`: replays every applicable rule into a temp directory and `node --check`s each output. On 0.2.1-rc.5 today: 72 rules hit, 50 files touched, 0 syntax errors.
+- Also fixed `personaSuffix`: 0.2.1 no longer exposes a `{{cwd}}` variable, so the old suffix rendered literally.
+
 # 1.1.71
 
 ## 中文
